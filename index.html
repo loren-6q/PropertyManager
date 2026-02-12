@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Include Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    // PASTE THE ENTIRE REACT CODE HERE
+    const { useState, useMemo, useEffect } = React;
+
+
+import React, { useState, useMemo } from 'react';
+import { 
+  Calendar, Users, BookOpen, Trash2, CheckCircle, 
+  Clock, AlertCircle, X, ChevronLeft, ChevronRight, 
+  Droplets, Zap, Phone, MessageCircle, Plus, Save, 
+  CreditCard, Filter, ChevronDown, LogOut, Info, ChevronUp
+} from 'lucide-react';
+
+const WATER_FLAT_RATE = 200;
+const ELECTRIC_UNIT_PRICE = 8;
+const MIN_FONT = "text-[18px]"; // Global 18px Minimum Requirement
+
+const formatDate = (date) => date ? new Date(date).toISOString().split('T')[0] : "";
+const getFullMonthName = (date) => date.toLocaleString('default', { month: 'long' }).toUpperCase().split('').join(' ');
+const getMonthShort = (date) => date.toLocaleString('default', { month: 'short' }).toUpperCase();
+
+const formatGridDate = (dateStr) => {
+    if (!dateStr) return "";
+    const d = new Date(dateStr);
+    return `${d.getDate()}${getMonthShort(d)}`;
+};
+
+const App = () => {
+  const [view, setView] = useState('grid');
+  const [guestTab, setGuestTab] = useState('current');
+  const [startDate, setStartDate] = useState(new Date('2026-02-01'));
+  const [today] = useState(formatDate(new Date('2026-02-15')));
+  const [filterMonth, setFilterMonth] = useState('ALL');
+  const [filterYear, setFilterYear] = useState('2026');
+  const [expandedGuest, setExpandedGuest] = useState(null);
+
+  const [units] = useState(['BIG C 1', 'BIG C 2', 'BIG C 3', 'BIG C 4', 'BIG C 5', 'BIG C 6', 'BIG C 7', 'BIG C 8', 'BIG C 9', 'BURA B2', 'MAENAM']);
+  
+  const [propertyBills, setPropertyBills] = useState([
+    { id: 'pb1', name: 'BUILDING RENT', amount: 60000, paidAmount: 60000, dueDate: '2026-02-01', recurring: true },
+    { id: 'pb2', name: 'WIFI COMPLEX', amount: 1709, paidAmount: 0, dueDate: '2026-02-02', recurring: true },
+    { id: 'pb3', name: 'ELECTRIC COMMON', amount: 4500, paidAmount: 2000, dueDate: '2026-02-20', recurring: true }
+  ]);
+
+  const [bookings, setBookings] = useState([
+    {
+      id: 'b1', unit: 'BIG C 1', guestName: 'JOHN DOE', phone: '081-555-1234', otherContact: 'LINE: john_d',
+      checkIn: '2026-02-05', checkOut: '2026-04-15', rateType: 'Monthly', rateAmount: 10000,
+      depositAmount: 5000, depositCollected: true, depositRefunded: 0, notes: '', status: 'Checked-In',
+      charges: [
+        { id: 'c1', date: '2026-02-05', desc: 'PRORATED FEB', amount: 8000, paid: 8000 },
+        { id: 'c2', date: '2026-03-01', desc: 'MONTHLY MAR', amount: 10000, paid: 0 },
+        { id: 'c3', date: '2026-04-01', desc: 'PRORATED APR', amount: 5000, paid: 0 }
+      ]
+    },
+    { id: 'b2', unit: 'BIG C 2', guestName: 'SARAH CONNOR', phone: '082-111-2222', otherContact: 'WhatsApp', checkIn: '2026-02-10', checkOut: '2026-02-25', rateType: 'Flat Rate', rateAmount: 15000, depositAmount: 2000, depositCollected: true, depositRefunded: 0, status: 'Checked-In', charges: [{ id: 'c2-1', date: '2026-02-10', desc: 'FLAT STAY', amount: 15000, paid: 10000 }], notes: '' },
+    { id: 'b3', unit: 'MAENAM', guestName: 'BRUCE WAYNE', phone: '086-666-7777', otherContact: 'LINE', checkIn: '2026-02-08', checkOut: '2026-02-15', rateType: 'Flat Rate', rateAmount: 7000, depositAmount: 0, depositCollected: false, depositRefunded: 0, status: 'Checked-In', charges: [{id: 'c6-1', date: '2026-02-08', desc: 'FLAT STAY', amount: 7000, paid: 7000}], notes: '' }
+  ]);
+
+  const [selectedBooking, setSelectedBooking] = useState(null);
+  const [showModal, setShowModal] = useState(false);
+  const [showBillModal, setShowBillModal] = useState(false);
+
+  // --- ACCOUNTING ---
+  const getTotals = (b) => {
+    const totalCharges = b.charges?.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0) || 0;
+    const dueCharges = b.charges?.filter(c => c.date <= today).reduce((s, c) => s + (parseFloat(c.amount) || 0), 0) || 0;
+    const totalPaid = b.charges?.reduce((s, c) => s + (parseFloat(c.paid) || 0), 0) || 0;
+    return { totalCharges, totalPaid, totalBalance: totalCharges - totalPaid, dueNow: dueCharges - totalPaid };
+  };
+
+  const generateAutoRent = (b) => {
+    const start = new Date(b.checkIn);
+    const end = new Date(b.checkOut);
+    if (isNaN(start) || isNaN(end) || end <= start) return [];
+    const daily = b.rateAmount / 30;
+    let ledger = [];
+    let curr = new Date(start);
+
+    if (curr.getDate() !== 1) {
+      let nextMonth = new Date(curr.getFullYear(), curr.getMonth() + 1, 1);
+      let endOfPeriod = end < nextMonth ? end : nextMonth;
+      let days = Math.ceil((endOfPeriod - curr) / 86400000);
+      if (days > 0) ledger.push({ id: Math.random(), date: formatDate(curr), desc: `PRORATED ${getMonthShort(curr)}`, amount: Math.round(days * daily), paid: 0 });
+      curr = nextMonth;
+    }
+    while (curr < end) {
+      let nextMonth = new Date(curr.getFullYear(), curr.getMonth() + 1, 1);
+      if (nextMonth <= end) {
+        ledger.push({ id: Math.random(), date: formatDate(curr), desc: `MONTHLY ${getMonthShort(curr)}`, amount: b.rateAmount, paid: 0 });
+        curr = nextMonth;
+      } else {
+        let days = Math.ceil((end - curr) / 86400000);
+        if (days > 0) ledger.push({ id: Math.random(), date: formatDate(curr), desc: `FINAL PRORATED ${getMonthShort(curr)}`, amount: Math.round(days * daily), paid: 0 });
+        break;
+      }
+    }
+    return ledger;
+  };
+
+  const saveBooking = () => {
+    if (!selectedBooking.guestName) return alert("NAME REQUIRED");
+    setBookings(prev => [...prev.filter(b => b.id !== selectedBooking.id), {...selectedBooking, guestName: selectedBooking.guestName.toUpperCase()}]);
+    setShowModal(false);
+  };
+
+  // --- GRID ---
+  const daysToShow = 35;
+  const dateRange = useMemo(() => Array.from({ length: daysToShow }, (_, i) => {
+    const d = new Date(startDate); d.setDate(startDate.getDate() + i); return d;
+  }), [startDate]);
+
+  const monthBanners = useMemo(() => {
+    const banners = []; let currentMonth = dateRange[0].getMonth(); let startIdx = 0;
+    dateRange.forEach((date, i) => { if (date.getMonth() !== currentMonth) { banners.push({ name: getFullMonthName(dateRange[startIdx]), cols: i - startIdx }); startIdx = i; currentMonth = date.getMonth(); } });
+    banners.push({ name: getFullMonthName(dateRange[startIdx]), cols: dateRange.length - startIdx }); return banners;
+  }, [dateRange]);
+
+  const handleGridClick = (unit, dateStr) => {
+    const existing = bookings.find(b => b.unit === unit && dateStr >= b.checkIn && dateStr < b.checkOut);
+    if (existing) {
+        setSelectedBooking(JSON.parse(JSON.stringify(existing)));
+        setShowModal(true);
+    } else {
+        const newB = { id: Math.random(), unit, guestName: '', phone: '', otherContact: '', checkIn: dateStr, checkOut: dateStr, rateType: 'Monthly', rateAmount: 3000, depositAmount: 0, depositCollected: false, depositRefunded: 0, status: 'Future', notes: '', charges: [], payments: [] };
+        newB.charges = generateAutoRent(newB);
+        setSelectedBooking(newB);
+        setShowModal(true);
+    }
+  };
+
+  return (
+    <div className={`flex flex-col h-screen bg-gray-100 text-gray-900 font-sans overflow-hidden ${MIN_FONT}`}>
+      
+      {/* HEADER */}
+      <div className="bg-white border-b-2 border-gray-300 p-1 flex justify-between items-center z-50">
+        <div className="flex gap-1">
+          {['grid', 'ledger', 'guests'].map(v => (
+            <button key={v} onClick={() => setView(v)} className={`p-1 px-3 rounded font-black transition-all ${view === v ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}>{v.toUpperCase()}</button>
+          ))}
+        </div>
+        <div className="flex gap-2 items-center">
+            <button onClick={() => setShowBillModal(true)} className="bg-yellow-500 text-white p-1 px-2 rounded font-black text-sm flex items-center gap-1">+ BILL</button>
+            <div className="bg-green-50 p-1 px-2 rounded border border-green-200 flex items-center gap-2">
+                <span className="text-[10px] font-black text-green-600 uppercase">In</span>
+                <span className="text-xl font-black">฿{bookings.reduce((s,b) => s + getTotals(b).totalPaid, 0).toLocaleString()}</span>
+            </div>
+            <div className="bg-red-50 p-1 px-2 rounded border border-red-200 flex items-center gap-2">
+                <span className="text-[10px] font-black text-red-600 uppercase">Out</span>
+                <span className="text-xl font-black">฿{propertyBills.reduce((s,b) => s + b.paidAmount, 0).toLocaleString()}</span>
+            </div>
+        </div>
+        <div className="flex gap-1 items-center">
+            <button onClick={() => setStartDate(new Date(startDate.setDate(startDate.getDate() - 14)))} className="p-1"><ChevronLeft/></button>
+            <button onClick={() => setStartDate(new Date())} className="p-1 px-3 bg-blue-600 text-white font-black rounded text-xs uppercase">Today</button>
+            <button onClick={() => setStartDate(new Date(startDate.setDate(startDate.getDate() + 14)))} className="p-1"><ChevronRight/></button>
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto bg-white">
+        {view === 'grid' && (
+          <div className="flex flex-col">
+            <div className="inline-block min-w-full relative">
+              <div className="sticky top-0 z-40 bg-white">
+                <div className="flex">
+                  <div className="w-24 flex-shrink-0 border-r border-b-2 border-gray-300 bg-gray-200 flex items-end p-1 font-black text-[10px] uppercase text-gray-500">Unit</div>
+                  <div className="flex flex-col">
+                    <div className="flex border-b-2 h-6 border-blue-900 bg-blue-800">
+                      {monthBanners.map((b, i) => (
+                        <div key={i} style={{ width: b.cols * 20 }} className="text-white text-[11px] font-black flex items-center justify-center border-r-2 border-blue-900 uppercase tracking-widest whitespace-nowrap">
+                          {b.name}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex">
+                      {dateRange.map((d, i) => (
+                        <div key={i} className={`w-[20px] h-14 border-r border-b-2 border-gray-300 flex items-center justify-center ${d.getDay() === 0 || d.getDay() === 6 ? 'bg-gray-100' : 'bg-gray-50'}`}>
+                          <span className="rotate-90 text-[18px] font-black text-gray-800">{d.getDate()}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex h-8 bg-yellow-50 border-b-2 border-gray-300">
+                    <div className="w-24 flex-shrink-0 border-r border-gray-300 flex items-center px-2 font-black text-[10px] text-yellow-700 uppercase">Bills</div>
+                    <div className="flex relative">
+                        {dateRange.map((d, i) => (
+                            <div key={i} onClick={() => setShowBillModal(true)} className="border-r border-gray-200 min-w-[20px] h-8 flex items-center justify-center cursor-pointer hover:bg-yellow-100">
+                                {propertyBills.some(b => b.dueDate === formatDate(d)) && <div className={`w-3 h-3 rounded-full border border-white ${propertyBills.find(b => b.dueDate === formatDate(d)).paidAmount >= propertyBills.find(b => b.dueDate === formatDate(d)).amount ? 'bg-green-500' : 'bg-red-500 animate-pulse'}`} />}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+              </div>
+
+              {units.map(unit => (
+                <div key={unit} className="flex group">
+                  <div className="w-24 h-10 flex-shrink-0 border-r border-b border-gray-300 bg-gray-50 flex items-center px-1 font-black text-[16px] text-gray-700 uppercase">
+                    {unit}
+                  </div>
+                  <div className="flex relative">
+                    {dateRange.map((d, i) => (
+                      <div key={i} onClick={() => handleGridClick(unit, formatDate(d))} className="border-r border-b border-gray-200 min-w-[20px] h-10 cursor-pointer hover:bg-blue-50"></div>
+                    ))}
+                    {bookings.filter(b => b.unit === unit).map(b => {
+                        const gridStartTime = dateRange[0].getTime();
+                        const bStartTime = new Date(b.checkIn).getTime();
+                        const bEndTime = new Date(b.checkOut).getTime();
+                        const left = Math.max(0, (bStartTime - gridStartTime) / 86400000) * 20;
+                        const right = Math.min(daysToShow, (bEndTime - gridStartTime) / 86400000) * 20;
+                        const width = right - left;
+                        if (width <= 0 || left >= daysToShow * 20) return null;
+                        const { dueNow } = getTotals(b);
+
+                        return (
+                            <div key={b.id} onClick={(e) => { e.stopPropagation(); setSelectedBooking(JSON.parse(JSON.stringify(b))); setShowModal(true); }}
+                                className={`absolute top-1 h-8 rounded-full shadow-md flex items-center px-2 z-10 cursor-pointer border-2 border-white text-white font-black text-[18px] truncate ${dueNow > 0 ? 'bg-red-600 animate-pulse' : b.status === 'Future' ? 'bg-blue-600' : b.status === 'Past' ? 'bg-gray-400' : 'bg-green-600'}`}
+                                style={{ left, width }}
+                            >
+                                <span className="mr-1">{b.status === 'Future' ? <Clock size={14}/> : b.status === 'Past' ? <LogOut size={14}/> : <div className="w-2 h-2 rounded-full bg-white animate-pulse" />}</span>
+                                {b.guestName} | {formatGridDate(b.checkIn)}-{formatGridDate(b.checkOut)} {dueNow > 0 ? `| ฿${dueNow}` : '✓'}
+                            </div>
+                        );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* REMINDERS */}
+            <div className="p-2 grid grid-cols-2 gap-2 bg-gray-200 border-t-2 border-gray-300">
+                <div className="bg-white rounded p-2 border border-red-200">
+                    <h3 className="text-xl font-black text-red-600 uppercase flex items-center gap-2 mb-1"><AlertCircle size={20}/> Due / Overdue</h3>
+                    <div className="space-y-1">
+                        {propertyBills.filter(b => b.paidAmount < b.amount && b.dueDate <= today).map(b => (
+                            <div key={b.id} className="bg-red-50 p-1 flex justify-between items-center border-l-4 border-red-600">
+                                <span className="font-black uppercase">{b.name}</span>
+                                <span className="text-xl font-black text-red-700">฿{(b.amount - b.paidAmount).toLocaleString()}</span>
+                            </div>
+                        ))}
+                        {bookings.map(b => {
+                            const { dueNow } = getTotals(b);
+                            if (dueNow <= 0) return null;
+                            return (
+                                <div key={b.id} className="p-1 flex justify-between items-center border-l-4 bg-orange-50 border-orange-600">
+                                    <span className="font-black uppercase">{b.guestName} ({b.unit})</span>
+                                    <span className="text-xl font-black text-orange-700">฿{dueNow.toLocaleString()}</span>
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+                <div className="bg-white rounded p-2 border border-blue-200">
+                    <h3 className="text-xl font-black text-blue-600 uppercase flex items-center gap-2 mb-1"><Clock size={20}/> Upcoming</h3>
+                    <div className="space-y-1">
+                        {bookings.filter(b => b.checkIn === today || b.checkOut === today || (b.checkIn > today && b.checkIn <= formatDate(new Date(new Date(today).getTime() + 86400000 * 3)))).map(b => (
+                            <div key={b.id} className={`p-1 flex justify-between items-center border-l-4 ${b.checkIn === today ? 'bg-green-50 border-green-600' : 'bg-blue-50 border-blue-600'}`}>
+                                <span className="font-black uppercase">{b.guestName} ({b.unit})</span>
+                                <span className="text-sm font-black uppercase text-gray-500 tracking-tighter">{b.checkIn === today ? 'CHECK-IN' : b.checkOut === today ? 'CHECK-OUT' : 'ARRIVING '+b.checkIn}</span>
+                            </div>
+                        ))}
+                        {propertyBills.filter(b => b.dueDate > today && b.dueDate <= formatDate(new Date(new Date(today).getTime() + 86400000 * 7))).map(b => (
+                            <div key={b.id} className="p-1 flex justify-between items-center border-l-4 bg-gray-50 border-gray-400">
+                                <span className="font-black uppercase">{b.name}</span>
+                                <span className="text-sm font-black text-gray-400 uppercase">DUE {b.dueDate}</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            </div>
+          </div>
+        )}
+
+        {view === 'ledger' && (
+            <div className="p-2 space-y-2 h-full overflow-y-auto">
+                <div className="flex justify-between items-center bg-white p-2 border-2">
+                    <h2 className="text-2xl font-black uppercase flex items-center gap-2">Ledger</h2>
+                    <div className="flex gap-1">
+                        <select className="p-1 bg-gray-100 rounded font-black border" value={filterMonth} onChange={e => setFilterMonth(e.target.value)}>
+                            <option value="ALL">ALL MONTHS</option>
+                            {['01','02','03','04','05','06','07','08','09','10','11','12'].map(m => <option key={m} value={m}>{m}</option>)}
+                        </select>
+                        <select className="p-1 bg-gray-100 rounded font-black border" value={filterYear} onChange={e => setFilterYear(e.target.value)}>
+                            <option value="2026">2026</option><option value="2027">2027</option>
+                        </select>
+                    </div>
+                </div>
+                <table className="w-full text-left bg-white border">
+                    <thead className="bg-gray-100 font-black text-[12px] uppercase text-gray-500">
+                        <tr>
+                            <th className="p-2 border-b">Date</th><th className="p-2 border-b">Unit</th>
+                            <th className="p-2 border-b">Description</th><th className="p-2 border-b text-right">Owed</th>
+                            <th className="p-2 border-b text-right text-green-700">Paid</th><th className="p-2 border-b text-center">X</th>
+                        </tr>
+                    </thead>
+                    <tbody className="text-[18px] font-black divide-y">
+                        {propertyBills.map(b => (
+                            <tr key={b.id} className={b.paidAmount >= b.amount ? 'text-gray-400 italic' : 'text-red-700'}>
+                                <td className="p-2">{b.dueDate}</td><td className="p-2 text-blue-600">BLDG</td>
+                                <td className="p-2 uppercase">{b.name}</td><td className="p-2 text-right">฿{b.amount.toLocaleString()}</td>
+                                <td className="p-2 text-right text-green-600">฿{b.paidAmount.toLocaleString()}</td>
+                                <td className="p-2 text-center"><button onClick={() => setShowBillModal(true)} className="p-1 border rounded"><Edit3 size={16}/></button></td>
+                            </tr>
+                        ))}
+                        {bookings.map(b => b.charges.map(c => (
+                            <tr key={c.id} className={c.paid >= c.amount ? 'text-gray-400 italic' : 'text-orange-700'}>
+                                <td className="p-2">{c.date}</td><td className="p-2 text-blue-600">{b.unit}</td>
+                                <td className="p-2 uppercase">{b.guestName} - {c.desc}</td><td className="p-2 text-right">฿{c.amount.toLocaleString()}</td>
+                                <td className="p-2 text-right text-green-600">฿{c.paid.toLocaleString()}</td>
+                                <td className="p-2 text-center"><button onClick={() => { setSelectedBooking(b); setShowModal(true); }} className="p-1 border rounded"><Users size={16}/></button></td>
+                            </tr>
+                        )))}
+                    </tbody>
+                </table>
+                {/* LEDGER DASHBOARD */}
+                <div className="grid grid-cols-5 gap-1 border-t-2 pt-2">
+                    {[{l:'GUEST DEBT', v: bookings.reduce((s,b)=>s+getTotals(b).totalBalance,0), c:'orange'}, {l:'BILL DEBT', v: propertyBills.reduce((s,b)=>s+(b.amount-b.paidAmount),0), c:'red'}, {l:'INCOME', v: bookings.reduce((s,b)=>s+getTotals(b).totalPaid,0), c:'green'}, {l:'EXPENSE', v: propertyBills.reduce((s,b)=>s+b.paidAmount,0), c:'red'}, {l:'NET', v: bookings.reduce((s,b)=>s+getTotals(b).totalPaid,0) - propertyBills.reduce((s,b)=>s+b.paidAmount,0), c:'blue', dark:true}].map(stat => (
+                        <div key={stat.l} className={`${stat.dark ? 'bg-blue-600 text-white' : 'bg-white border-2'} p-1 rounded text-center`}>
+                            <div className={`text-[10px] font-black uppercase ${stat.dark ? 'opacity-80' : `text-${stat.c}-600`}`}>{stat.l}</div>
+                            <div className="text-xl font-black leading-none">฿{stat.v.toLocaleString()}</div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        )}
+
+        {view === 'guests' && (
+            <div className="p-2 space-y-2 h-full overflow-y-auto">
+                <div className="flex gap-1">
+                    {['current', 'future', 'past'].map(t => (
+                        <button key={t} onClick={() => setGuestTab(t)} className={`flex-1 p-2 rounded font-black uppercase transition-all ${guestTab === t ? 'bg-blue-600 text-white' : 'bg-gray-200'}`}>{t}</button>
+                    ))}
+                </div>
+                <table className="w-full text-left bg-white border">
+                    <thead className="bg-gray-100 font-black text-[12px] uppercase text-gray-500">
+                        <tr><th className="p-2">Guest</th><th className="p-2">Unit</th><th className="p-2">Dates</th><th className="p-2 text-right">Owed</th><th className="p-2 text-right text-green-600">Paid</th><th className="p-2 text-right text-red-600">Bal</th></tr>
+                    </thead>
+                    <tbody className="divide-y text-[18px] font-black">
+                        {bookings.filter(b => b.status.toLowerCase().includes(guestTab === 'current' ? 'checked-in' : guestTab)).map(b => {
+                            const { totalCharges, totalPaid, totalBalance } = getTotals(b);
+                            const isExp = expandedGuest === b.id;
+                            return (
+                                <React.Fragment key={b.id}>
+                                    <tr className="hover:bg-blue-50 cursor-pointer" onClick={() => setExpandedGuest(isExp ? null : b.id)}>
+                                        <td className="p-2 uppercase">{b.guestName}</td><td className="p-2 text-blue-600">{b.unit}</td><td className="p-2 text-xs font-bold text-gray-400">{b.checkIn}/{b.checkOut}</td><td className="p-2 text-right">฿{totalCharges.toLocaleString()}</td><td className="p-2 text-right text-green-600">฿{totalPaid.toLocaleString()}</td><td className="p-2 text-right text-red-600">฿{totalBalance.toLocaleString()}</td>
+                                    </tr>
+                                    {isExp && (
+                                        <tr className="bg-gray-50">
+                                            <td colSpan="6" className="p-2">
+                                                <div className="grid grid-cols-2 gap-2 text-sm">
+                                                    <div className="border p-2 bg-white rounded shadow-inner">
+                                                        <h4 className="text-[10px] font-black border-b mb-1 uppercase">Charges</h4>
+                                                        {b.charges.map(c => <div key={c.id} className="flex justify-between"><span>{c.date} | {c.desc}</span><b>฿{c.amount}</b></div>)}
+                                                    </div>
+                                                    <div className="border p-2 bg-white rounded shadow-inner">
+                                                        <h4 className="text-[10px] font-black border-b mb-1 uppercase tracking-tighter">Paid History</h4>
+                                                        {b.charges.filter(c => c.paid > 0).map(c => <div key={c.id+'p'} className="flex justify-between"><span>{c.desc}</span><b className="text-green-600">฿{c.paid}</b></div>)}
+                                                        <button onClick={()=>{setSelectedBooking(b); setShowModal(true)}} className="mt-2 w-full bg-blue-600 text-white font-black text-[12px] p-1 rounded">EDIT PROFILE</button>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    )}
+                                </React.Fragment>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        )}
+      </div>
+
+      {/* DENSE MODAL: NO EXCESSIVE PADDING */}
+      {showModal && selectedBooking && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-1">
+          <div className="absolute inset-0 bg-black opacity-70 backdrop-blur-sm" onClick={() => setShowModal(false)}></div>
+          <div className="bg-white w-full max-w-6xl rounded-lg shadow-2xl relative z-10 flex flex-col max-h-[98vh] border border-gray-400 overflow-hidden">
+            
+            <div className="p-1 border-b bg-gray-50 flex justify-between items-center">
+                <div className="flex items-center gap-1">
+                    <select className="bg-blue-600 text-white p-0.5 rounded font-black text-lg outline-none" value={selectedBooking.unit} onChange={e => setSelectedBooking({...selectedBooking, unit: e.target.value})}>
+                        {units.map(u => <option key={u} value={u}>{u}</option>)}
+                    </select>
+                    <input className="text-2xl font-black bg-transparent uppercase outline-none border-b border-gray-300 focus:border-blue-600 w-64" value={selectedBooking.guestName} onChange={e => setSelectedBooking({...selectedBooking, guestName: e.target.value.toUpperCase()})} placeholder="GUEST NAME" />
+                </div>
+                <div className="flex gap-0.5 bg-gray-200 p-0.5 rounded">
+                    {['Future', 'Checked-In', 'Checked-Out', 'Past'].map(s => <button key={s} onClick={() => setSelectedBooking({...selectedBooking, status: s})} className={`px-2 py-0.5 text-xs font-black rounded ${selectedBooking.status === s ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}>{s.toUpperCase()}</button>)}
+                </div>
+                <button onClick={() => setShowModal(false)} className="bg-gray-200 p-0.5 rounded text-gray-600 hover:bg-red-500 hover:text-white transition-colors"><X size={28} /></button>
+            </div>
+
+            <div className="p-2 overflow-y-auto space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                    <div className="bg-blue-50 p-1 rounded border border-blue-200 grid grid-cols-2 gap-2">
+                        <div><label className="text-[10px] font-black text-blue-400 uppercase block">Phone</label><input className="w-full text-[18px] font-black bg-white p-0.5 rounded border" value={selectedBooking.phone} onChange={e => setSelectedBooking({...selectedBooking, phone: e.target.value})} /></div>
+                        <div><label className="text-[10px] font-black text-blue-400 uppercase block">Social Contact</label><input className="w-full text-[18px] font-black bg-white p-0.5 rounded border" value={selectedBooking.otherContact} onChange={e => setSelectedBooking({...selectedBooking, otherContact: e.target.value})} /></div>
+                    </div>
+                    <div className="bg-orange-50 p-1 rounded border border-orange-200 grid grid-cols-2 gap-2">
+                        <div><label className="text-[10px] font-black text-orange-400 uppercase block">In</label><input type="date" className="w-full text-[18px] font-black bg-white p-0.5 rounded border" value={selectedBooking.checkIn} onChange={e => setSelectedBooking({...selectedBooking, checkIn: e.target.value})} /></div>
+                        <div><label className="text-[10px] font-black text-orange-400 uppercase block">Out</label><input type="date" className="w-full text-[18px] font-black bg-white p-0.5 rounded border" value={selectedBooking.checkOut} onChange={e => setSelectedBooking({...selectedBooking, checkOut: e.target.value})} /></div>
+                    </div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-2">
+                    <div className="bg-gray-50 p-1 rounded border flex flex-col">
+                        <label className="text-[10px] font-black text-gray-400 uppercase">Rate Mode</label>
+                        <select className="font-black text-[18px] bg-transparent outline-none w-full" value={selectedBooking.rateType} onChange={e => setSelectedBooking({...selectedBooking, rateType: e.target.value})}><option>Monthly</option><option>Flat Rate</option></select>
+                    </div>
+                    <div className="bg-gray-50 p-1 rounded border">
+                        <label className="text-[10px] font-black text-gray-400 uppercase block">Price (฿)</label>
+                        <input type="number" className="text-[18px] font-black text-blue-600 bg-transparent w-full outline-none" value={selectedBooking.rateAmount} onChange={e => setSelectedBooking({...selectedBooking, rateAmount: parseInt(e.target.value)||0})} />
+                    </div>
+                    <div className="bg-gray-50 p-1 rounded border">
+                        <label className="text-[10px] font-black text-gray-400 uppercase block">Deposit (฿)</label>
+                        <div className="flex gap-1">
+                            <input type="number" className="text-[18px] font-black bg-transparent w-full outline-none" value={selectedBooking.depositAmount} onChange={e => setSelectedBooking({...selectedBooking, depositAmount: parseInt(e.target.value)||0})} />
+                            <button onClick={() => setSelectedBooking({...selectedBooking, depositCollected: !selectedBooking.depositCollected})} className={`px-1 py-0.5 rounded font-black text-[10px] ${selectedBooking.depositCollected ? 'bg-green-600 text-white shadow-lg':'bg-gray-200 text-gray-500'}`}>{selectedBooking.depositCollected?'PAID':'DUE'}</button>
+                        </div>
+                    </div>
+                    <div className="bg-gray-50 p-1 rounded border">
+                        <label className="text-[10px] font-black text-gray-400 uppercase block tracking-tighter leading-none">Deposit Refunded</label>
+                        <input type="number" className="text-[18px] font-black bg-transparent text-red-600 w-full outline-none" value={selectedBooking.depositRefunded} onChange={e => setSelectedBooking({...selectedBooking, depositRefunded: parseInt(e.target.value)||0})} />
+                    </div>
+                </div>
+
+                <div className="flex flex-col border rounded overflow-hidden shadow-inner bg-red-50 h-[300px]">
+                    <div className="p-1 flex justify-between items-center border-b bg-red-100 sticky top-0 z-10">
+                        <h3 className="font-black text-red-700 uppercase flex items-center gap-1 text-[12px]"><CreditCard size={14}/> Charges & Collection</h3>
+                        <div className="flex gap-0.5">
+                            <button onClick={() => setSelectedBooking({...selectedBooking, charges: [...selectedBooking.charges, ...generateAutoRent(selectedBooking)]})} className="bg-blue-600 text-white px-2 py-0.5 rounded text-[10px] font-black">RENT</button>
+                            <button onClick={() => setSelectedBooking({...selectedBooking, charges: [...selectedBooking.charges, { id: Math.random(), date: today, desc: 'WATER FEE', amount: WATER_FLAT_RATE, paid: 0 }]})} className="bg-cyan-600 text-white px-2 py-0.5 rounded text-[10px] font-black"><Droplets size={12}/></button>
+                            <button onClick={() => {
+                                const m1 = prompt("START METER:"); const m2 = prompt("END METER:");
+                                if(m1 && m2) {
+                                    const unitsDiff = parseInt(m2) - parseInt(m1);
+                                    setSelectedBooking({...selectedBooking, charges: [...selectedBooking.charges, { id: Math.random(), date: today, desc: `ELEC (${unitsDiff}U x 8)`, amount: unitsDiff * ELECTRIC_UNIT_PRICE, paid: 0 }]});
+                                }
+                            }} className="bg-yellow-600 text-white px-2 py-0.5 rounded text-[10px] font-black"><Zap size={12}/></button>
+                            <button onClick={() => {
+                                const d = prompt("DESC:"); const a = prompt("AMOUNT:");
+                                if(d && a) setSelectedBooking({...selectedBooking, charges: [...selectedBooking.charges, { id: Math.random(), date: today, desc: d.toUpperCase(), amount: parseInt(a), paid: 0 }]});
+                            }} className="bg-gray-800 text-white px-2 py-0.5 rounded text-[10px] font-black">+</button>
+                        </div>
+                    </div>
+                    <div className="flex-1 overflow-y-auto bg-white p-0.5 divide-y">
+                        <div className="flex items-center gap-1 bg-gray-50 text-[10px] font-black text-gray-400 p-0.5 sticky top-0 z-10 border-b">
+                            <div className="w-28">DATE</div><div className="flex-1">DESC</div><div className="w-24 text-right">OWED (฿)</div><div className="w-24 text-right">PAID (฿)</div><div className="w-8"></div>
+                        </div>
+                        {selectedBooking.charges.map((c, i) => (
+                            <div key={c.id} className="flex items-center gap-1 py-0.5 px-0.5 hover:bg-gray-50">
+                                <input type="date" className="text-sm font-bold bg-transparent w-28 outline-none border rounded p-0.5" value={c.date} onChange={e => { let u = [...selectedBooking.charges]; u[i].date = e.target.value; setSelectedBooking({...selectedBooking, charges: u}); }} />
+                                <input className="flex-1 text-[16px] font-black bg-transparent outline-none uppercase truncate" value={c.desc} onChange={e => { let u = [...selectedBooking.charges]; u[i].desc = e.target.value.toUpperCase(); setSelectedBooking({...selectedBooking, charges: u}); }} />
+                                <input type="number" className="w-24 text-[18px] font-black text-red-600 bg-transparent text-right outline-none" value={c.amount} onChange={e => { let u = [...selectedBooking.charges]; u[i].amount = parseInt(e.target.value)||0; setSelectedBooking({...selectedBooking, charges: u}); }} />
+                                <input type="number" className="w-24 text-[18px] font-black text-green-600 bg-green-50 text-right outline-none rounded border border-green-200" value={c.paid} onChange={e => { let u = [...selectedBooking.charges]; u[i].paid = parseInt(e.target.value)||0; setSelectedBooking({...selectedBooking, charges: u}); }} />
+                                <button onClick={() => setSelectedBooking({...selectedBooking, charges: selectedBooking.charges.filter(x => x.id !== c.id)})} className="w-8 text-gray-300 hover:text-red-500 flex justify-center"><Trash2 size={16}/></button>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+
+                <div className="bg-gray-100 p-1 rounded border">
+                    <label className="text-[10px] font-black text-gray-400 uppercase ml-1 block">Notes</label>
+                    <textarea className="w-full h-8 bg-white rounded p-1 text-[16px] font-bold outline-none border focus:border-blue-600 resize-none" value={selectedBooking.notes} onChange={e => setSelectedBooking({...selectedBooking, notes: e.target.value})}></textarea>
+                </div>
+
+                <div className="bg-gray-100 p-1 rounded flex justify-between items-center border-2 shadow-inner">
+                    <div className="flex gap-2">
+                        <div className="bg-white p-0.5 px-2 rounded border flex flex-col items-center">
+                            <span className="text-[9px] font-black text-gray-400 uppercase">Bill</span><span className="text-[18px] font-black">฿{getTotals(selectedBooking).totalCharges.toLocaleString()}</span>
+                        </div>
+                        <div className="bg-white p-0.5 px-2 rounded border flex flex-col items-center">
+                            <span className="text-[9px] font-black text-green-600 uppercase">Paid</span><span className="text-[18px] font-black text-green-600">฿{getTotals(selectedBooking).totalPaid.toLocaleString()}</span>
+                        </div>
+                        <div className="bg-white p-0.5 px-2 rounded border-2 border-red-500 flex flex-col items-center shadow">
+                            <span className="text-[9px] font-black text-red-600 uppercase tracking-tighter leading-none">Currently Due</span>
+                            <span className={`text-2xl font-black ${getTotals(selectedBooking).dueNow > 0 ? 'text-red-600' : 'text-green-600'}`}>฿{getTotals(selectedBooking).dueNow.toLocaleString()}</span>
+                        </div>
+                    </div>
+                    <div className="flex gap-1 h-full">
+                        <button onClick={() => { if(confirm("PERMANENTLY DELETE GUEST?")) { setBookings(bookings.filter(b => b.id !== selectedBooking.id)); setShowModal(false); } }} className="bg-white text-red-500 p-2 rounded border border-red-200 hover:bg-red-50"><Trash2 size={20}/></button>
+                        <button onClick={saveBooking} className="bg-blue-600 text-white px-8 p-1 rounded font-black text-2xl shadow-xl transition-all">SAVE RECORD</button>
+                    </div>
+                </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PROPERTY BILL MODAL */}
+      {showBillModal && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-2">
+            <div className="absolute inset-0 bg-black opacity-60 backdrop-blur-md" onClick={() => setShowBillModal(false)}></div>
+            <div className="bg-white w-full max-w-2xl rounded shadow-2xl relative z-10 p-2 space-y-2 border-4 border-yellow-500">
+                <div className="flex justify-between items-center border-b pb-1">
+                    <h2 className="text-2xl font-black uppercase flex items-center gap-2"><Plus size={24}/> Building Bills</h2>
+                    <button onClick={() => setShowBillModal(false)} className="p-1"><X size={24}/></button>
+                </div>
+                <div className="space-y-1 max-h-[400px] overflow-auto">
+                    <div className="flex items-center bg-gray-100 p-0.5 text-[9px] font-black text-gray-500 uppercase sticky top-0">
+                        <div className="flex-1">DESCRIPTION / DATE</div><div className="w-20 text-right">BILL</div><div className="w-20 text-right">PAID</div><div className="w-8"></div>
+                    </div>
+                    {propertyBills.map((b, i) => (
+                        <div key={b.id} className="p-1 bg-gray-50 rounded border flex justify-between items-center gap-1">
+                            <div className="flex-1">
+                                <input className="font-black text-lg bg-transparent w-full outline-none uppercase" value={b.name} onChange={e => { let u = [...propertyBills]; u[i].name = e.target.value.toUpperCase(); setPropertyBills(u); }} />
+                                <div className="flex gap-1 items-center">
+                                    <input type="date" className="text-xs font-bold text-gray-400 bg-transparent" value={b.dueDate} onChange={e => { let u = [...propertyBills]; u[i].dueDate = e.target.value; setPropertyBills(u); }} />
+                                    <button onClick={() => { let u = [...propertyBills]; u[i].recurring = !u[i].recurring; setPropertyBills(u); }} className={`text-[8px] px-1 rounded font-black ${b.recurring ? 'bg-blue-100 text-blue-600':'bg-gray-200 text-gray-500'}`}>{b.recurring ? 'RECURRING' : 'ONCE'}</button>
+                                </div>
+                            </div>
+                            <input type="number" className="w-20 text-lg font-black outline-none text-right bg-transparent" value={b.amount} onChange={e => { let u = [...propertyBills]; u[i].amount = parseInt(e.target.value)||0; setPropertyBills(u); }} />
+                            <input type="number" className="w-20 text-lg font-black outline-none text-right bg-green-50 rounded border text-green-700" value={b.paidAmount} onChange={e => { let u = [...propertyBills]; u[i].paidAmount = parseInt(e.target.value)||0; setPropertyBills(u); }} />
+                            <button onClick={() => setPropertyBills(propertyBills.filter(x => x.id !== b.id))} className="text-gray-300 hover:text-red-500"><Trash2 size={16}/></button>
+                        </div>
+                    ))}
+                </div>
+                <button onClick={() => setPropertyBills([...propertyBills, { id: Math.random(), name: "NEW BILL", amount: 0, paidAmount: 0, dueDate: today, recurring: false }])} className="w-full bg-yellow-500 text-white p-2 rounded font-black text-xl shadow-lg hover:bg-yellow-600 transition-all">+ NEW BILL</button>
+            </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default App;
+
+        // ... (Paste code here)
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
